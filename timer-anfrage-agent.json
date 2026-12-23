@@ -1,0 +1,276 @@
+{
+  "name": "Timer Anfrage-Agent (Handwerk)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "timer-anfrage",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "id-1",
+      "name": "Anfrage kommt rein",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "timer-anfrage-0001"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "id-21",
+              "name": "betrieb",
+              "value": "Sanitär Seeblick (Demo)",
+              "type": "string"
+            },
+            {
+              "id": "id-22",
+              "name": "meister_email",
+              "value": "meister@ihr-betrieb.de",
+              "type": "string"
+            },
+            {
+              "id": "id-23",
+              "name": "absender_email",
+              "value": "meister@ihr-betrieb.de",
+              "type": "string"
+            },
+            {
+              "id": "id-24",
+              "name": "modell",
+              "value": "gpt-4o-mini",
+              "type": "string"
+            },
+            {
+              "id": "id-25",
+              "name": "prompt",
+              "value": "Du bist der digitale Assistent eines Handwerksbetriebs (Sanitär/Heizung) am Bodensee.\nDu bekommst eine Kundenanfrage als JSON (name, telefon, ort, nachricht).\nAntworte AUSSCHLIESSLICH mit JSON in diesem Format:\n{\"kategorie\":\"Rohrbruch|Heizungsausfall|Gasgeruch|Wärmepumpe|Badsanierung|Wartung|Sonstiges\",\n\"dringlichkeit\":\"notfall|hoch|normal\",\n\"zusammenfassung\":\"2-3 Sätze für den Meister: wer, wo, was, nächster Schritt\",\n\"antwort\":\"freundliche, kurze Antwort an den Kunden in Sie-Form (max. 3 Sätze)\"}\nRegeln: NOTFALL bei Rohrbruch/Wasser läuft aus, Gasgeruch, Heizungsausfall bei Frost oder mit Baby/Senioren.\nBei Gasgeruch in der Antwort zuerst: Haus verlassen, keine Schalter betätigen, von draußen 112 bzw. Gas-Notruf anrufen.\nBei Rohrbruch: Hauptwasserhahn zudrehen.\nNenne nie Preise, gib keine Garantien, erfinde nichts. Sage ehrlich, dass du ein KI-Assistent bist, wenn gefragt.",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "id-2",
+      "name": "Einstellungen",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $json.modell, response_format: { type: 'json_object' }, temperature: 0.3, messages: [ { role: 'system', content: $json.prompt }, { role: 'user', content: JSON.stringify($('Anfrage kommt rein').item.json.body) } ] }) }}",
+        "options": {}
+      },
+      "id": "id-3",
+      "name": "KI versteht Anfrage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.choices[0].message.content;\nlet ki;\ntry { ki = JSON.parse(raw); } catch (e) { ki = { kategorie: 'Sonstiges', dringlichkeit: 'hoch', zusammenfassung: 'KI-Antwort nicht lesbar – bitte Anfrage selbst prüfen.', antwort: 'Vielen Dank für Ihre Anfrage! Wir melden uns schnellstmöglich bei Ihnen.' }; }\nconst kunde = $('Anfrage kommt rein').first().json.body || {};\nconst cfg = $('Einstellungen').first().json;\nreturn [{ json: { ...ki, kunde, betrieb: cfg.betrieb, meister_email: cfg.meister_email, absender_email: cfg.absender_email, zeit: new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' }) } }];"
+      },
+      "id": "id-4",
+      "name": "KI-Auswertung",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "id-51",
+              "leftValue": "={{ $json.dringlichkeit }}",
+              "rightValue": "notfall",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "id-5",
+      "name": "Notfall?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.absender_email }}",
+        "toEmail": "={{ $json.meister_email }}",
+        "subject": "=🚨 NOTFALL: {{ $json.kategorie }} – {{ $json.kunde.ort }} – sofort zurückrufen!",
+        "emailFormat": "text",
+        "text": "=🚨 NOTFALL – bitte SOFORT zurückrufen!\n\nKunde: {{ $json.kunde.name }}\nTelefon: {{ $json.kunde.telefon }}\nOrt: {{ $json.kunde.ort }}\nArt: {{ $json.kategorie }}\n\nZusammenfassung:\n{{ $json.zusammenfassung }}\n\nOriginal-Nachricht:\n{{ $json.kunde.nachricht }}\n\nEingang: {{ $json.zeit }} · {{ $json.betrieb }} · Timer KI-Agent",
+        "options": {}
+      },
+      "id": "id-6",
+      "name": "Notfall-Mail an Meister",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.absender_email }}",
+        "toEmail": "={{ $json.meister_email }}",
+        "subject": "=Neue Anfrage: {{ $json.kategorie }} – {{ $json.kunde.name }} ({{ $json.dringlichkeit }})",
+        "emailFormat": "text",
+        "text": "=Neue Kundenanfrage\n\nKunde: {{ $json.kunde.name }}\nTelefon: {{ $json.kunde.telefon }}\nOrt: {{ $json.kunde.ort }}\nArt: {{ $json.kategorie }} · Dringlichkeit: {{ $json.dringlichkeit }}\n\nZusammenfassung:\n{{ $json.zusammenfassung }}\n\nOriginal-Nachricht:\n{{ $json.kunde.nachricht }}\n\nAntwort, die der Kunde bekommen hat:\n{{ $json.antwort }}\n\nEingang: {{ $json.zeit }} · {{ $json.betrieb }} · Timer KI-Agent",
+        "options": {}
+      },
+      "id": "id-7",
+      "name": "Anfrage-Mail an Meister",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, antwort: $('KI-Auswertung').first().json.antwort, dringlichkeit: $('KI-Auswertung').first().json.dringlichkeit }) }}",
+        "options": {}
+      },
+      "id": "id-8",
+      "name": "Antwort an Kunden",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Anfrage kommt rein": {
+      "main": [
+        [
+          {
+            "node": "Einstellungen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Einstellungen": {
+      "main": [
+        [
+          {
+            "node": "KI versteht Anfrage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "KI versteht Anfrage": {
+      "main": [
+        [
+          {
+            "node": "KI-Auswertung",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "KI-Auswertung": {
+      "main": [
+        [
+          {
+            "node": "Notfall?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notfall?": {
+      "main": [
+        [
+          {
+            "node": "Notfall-Mail an Meister",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Anfrage-Mail an Meister",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notfall-Mail an Meister": {
+      "main": [
+        [
+          {
+            "node": "Antwort an Kunden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anfrage-Mail an Meister": {
+      "main": [
+        [
+          {
+            "node": "Antwort an Kunden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
